@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches the Compose page colour, so launch shows no flash before the first frame. -->
+    <style name="Theme.TechStack" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+    <color name="page">#F2F2F7</color>
+</resources>

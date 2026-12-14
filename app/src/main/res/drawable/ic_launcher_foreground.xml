@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Three stacked layers: a "tech stack". Drawn inside the 66dp safe zone of the 108dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#4FC3F7"
+        android:pathData="M54,30 L80,42 L54,54 L28,42 Z" />
+    <path
+        android:fillColor="#81C784"
+        android:pathData="M28,52 L34,49.2 L54,58.5 L74,49.2 L80,52 L54,64 Z" />
+    <path
+        android:fillColor="#FFB74D"
+        android:pathData="M28,62 L34,59.2 L54,68.5 L74,59.2 L80,62 L54,74 Z" />
+</vector>
