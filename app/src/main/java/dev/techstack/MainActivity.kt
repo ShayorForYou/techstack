@@ -10,6 +10,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.core.view.WindowCompat
+import dev.techstack.ui.theme.palette
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -37,6 +42,16 @@ class MainActivity : ComponentActivity() {
                 val home = rememberHomeUi()
                 val water = rememberWater()
                 val sheet = remember { SheetMotion() }
+                val dark = palette.dark
+
+                // Once the sheet is most of the way up, the black behind home shows under the
+                // status bar, so its icons turn light there even in the light theme.
+                LaunchedEffect(dark) {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    snapshotFlow { sheet.openness() > 0.5f }.distinctUntilChanged().collect { up ->
+                        bars.isAppearanceLightStatusBars = !dark && !up
+                    }
+                }
 
                 // Home is one page; an app opens over it on a solid sheet, and home sinks back
                 // into the dark as the sheet comes up, all read from the sheet's position while
