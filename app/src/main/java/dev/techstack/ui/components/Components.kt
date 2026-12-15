@@ -1,9 +1,5 @@
 package dev.techstack.ui.components
 
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.foundation.ScrollState
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -19,12 +15,10 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -34,80 +28,52 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
 import dev.techstack.ui.VisualSource
 import dev.techstack.ui.theme.Motion
-import dev.techstack.ui.theme.Palette
 import dev.techstack.ui.theme.Type
 import dev.techstack.ui.theme.palette
-
-// ---- surfaces ------------------------------------------------------------------------------
-
-/** A flat surface with a hairline edge. */
-fun Modifier.card(shape: Shape, p: Palette, fill: Color = p.surface): Modifier =
-    this.clip(shape).background(fill).border(1.dp, p.stroke, shape)
-
-// ---- grouped card --------------------------------------------------------------------------
-
-val GroupRadius = 26.dp
-
-/**
- * One cell of a rounded card built from separate list items: the first and last cells round
- * their outer corners, and a hairline starting at [dividerInset] separates neighbours.
- */
-fun Modifier.groupCell(p: Palette, first: Boolean, last: Boolean, dividerInset: Dp = 66.dp): Modifier {
-    val r = GroupRadius
-    val shape = RoundedCornerShape(
-        topStart = if (first) r else 0.dp, topEnd = if (first) r else 0.dp,
-        bottomStart = if (last) r else 0.dp, bottomEnd = if (last) r else 0.dp,
-    )
-    return this
-        .padding(horizontal = 16.dp)
-        .clip(shape)
-        .background(p.surface)
-        .drawBehind {
-            if (!first) {
-                val x = dividerInset.toPx()
-                drawRect(p.stroke, Offset(x, 0f), Size(size.width - x, 1.dp.toPx()))
-            }
-        }
-}
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 // ---- shared element ------------------------------------------------------------------------
 
@@ -116,7 +82,7 @@ val LocalSharedScope = compositionLocalOf<SharedTransitionScope?> { null }
 val LocalAnimScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
-private val IconBounds = BoundsTransform { _, _ -> spring(dampingRatio = 0.82f, stiffness = 340f) }
+private val IconBounds = BoundsTransform { _, _ -> spring(dampingRatio = 0.8f, stiffness = 320f) }
 
 /** The icon flies between the list row and the detail hero. */
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -133,43 +99,14 @@ fun Modifier.sharedIcon(key: String): Modifier {
     }
 }
 
-/** The app name flies between the list card and the detail header, scaling as it goes. */
-@OptIn(ExperimentalSharedTransitionApi::class)
+/** An app's icon, with a shimmer in its place until it has loaded. */
 @Composable
-fun Modifier.sharedTitle(key: String): Modifier {
-    val shared = LocalSharedScope.current ?: return this
-    val anim = LocalAnimScope.current ?: return this
-    return with(shared) {
-        this@sharedTitle.sharedBounds(
-            sharedContentState = rememberSharedContentState(key),
-            animatedVisibilityScope = anim,
-            boundsTransform = IconBounds,
-            resizeMode = SharedTransitionScope.ResizeMode.scaleToBounds(),
-        )
-    }
-}
-
-/**
- * An app's icon. With [glow], a soft halo in the icon's own colour sits behind it; it is drawn,
- * not laid out, so it costs nothing while scrolling.
- */
-@Composable
-fun AppIcon(packageName: String, visuals: VisualSource, size: Dp, modifier: Modifier = Modifier, sharedKey: String? = null, glow: Boolean = false) {
+fun AppIcon(packageName: String, visuals: VisualSource, size: Dp, modifier: Modifier = Modifier, sharedKey: String? = null) {
     val visual by produceState(visuals.cachedVisual(packageName), packageName) {
         if (value == null) value = visuals.loadVisual(packageName)
     }
     val sharedMod = if (sharedKey != null) Modifier.sharedIcon(sharedKey) else Modifier
-    val p = palette
-    val glowAlpha = if (p.dark) 0.42f else 0.30f
-    Box(
-        modifier.then(sharedMod).size(size).drawBehind {
-            val tint = visual?.tint ?: return@drawBehind
-            if (!glow) return@drawBehind
-            val r = this.size.width * 0.95f
-            val c = Offset(this.size.width / 2, this.size.height * 0.62f)
-            drawCircle(Brush.radialGradient(listOf(tint.copy(alpha = glowAlpha), Color.Transparent), center = c, radius = r), radius = r, center = c)
-        },
-    ) {
+    Box(modifier.then(sharedMod).size(size)) {
         val v = visual
         if (v != null) {
             Image(v.icon, contentDescription = null, modifier = Modifier.fillMaxSize())
@@ -196,48 +133,77 @@ private fun Modifier.fadingEdges(scroll: ScrollState): Modifier = this
         }
     }
 
+/** How much a liquid thumb swells when it is lifted. */
+private val ThumbGrow = 3.dp
+
+/** Parks the lens off the content while there is nothing to place it on. */
+private val Parked = Lens(Offset(-10_000f, -10_000f), Size(1f, 1f), 0f)
+
 /**
- * A row of options with one pill that glides between them. [position] is the selection as a
- * float, so a pager can pass its page plus swipe offset and the pill tracks the finger. It is
- * read only while drawing: moving the pill never recomposes anything. The row scrolls itself
- * to keep the [selected] option in view.
+ * A row of options with one drop of glass that flows between them. Choosing another sends it
+ * across as liquid: its front leaves first and its back catches up, so it stretches on the way,
+ * lifts off the page and bends and magnifies what it passes, then settles into the new option.
+ * All of it is read while drawing: moving it never recomposes anything. The row scrolls itself to
+ * keep the [selected] option in view.
  */
 @Composable
-fun SlidingPillRow(
+fun LiquidPillRow(
     count: Int,
     selected: Int,
-    position: () -> Float,
-    pill: Color,
     modifier: Modifier = Modifier,
     contentPadding: Dp = 20.dp,
     spacing: Dp = 4.dp,
     item: @Composable (index: Int) -> Unit,
 ) {
+    val p = palette
     val bounds = remember { mutableStateMapOf<Int, Rect>() }
     val scroll = rememberScrollState()
     val density = LocalDensity.current
+    val front = remember { Animatable(selected.toFloat()) }
+    val back = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) {
+        coroutineScope {
+            launch { front.animateTo(selected.toFloat(), Motion.front()) }
+            launch { back.animateTo(selected.toFloat(), Motion.back()) }
+        }
+    }
     LaunchedEffect(selected, bounds[selected], scroll.viewportSize) {
         val r = bounds[selected] ?: return@LaunchedEffect
         val pad = with(density) { contentPadding.toPx() }
         val target = (r.left + pad + r.width / 2 - scroll.viewportSize / 2f).toInt().coerceIn(0, scroll.maxValue)
         scroll.animateScrollTo(target, Motion.smooth())
     }
+
+    fun edge(pos: Float, left: Boolean): Float? {
+        val last = (count - 1).coerceAtLeast(0)
+        val c = pos.coerceIn(0f, last.toFloat())
+        val i = c.toInt()
+        val f = c - i
+        val a = bounds[i] ?: return null
+        val b = bounds[minOf(i + 1, last)] ?: a
+        return if (left) lerp(a.left, b.left, f) else lerp(a.right, b.right, f)
+    }
+
+    fun Density.lens(): Lens? {
+        val start = minOf(front.value, back.value)
+        val end = maxOf(front.value, back.value)
+        val l = edge(start, left = true) ?: return null
+        val r = edge(end, left = false) ?: return null
+        val row = bounds[0] ?: return null
+        val stretch = (end - start).coerceIn(0f, 1f)
+        val lift = (stretch * 2.5f).coerceAtMost(1f)
+        val grow = ThumbGrow.toPx() * lift
+        val half = row.height / 2
+        return Lens(Offset((l + r) / 2, row.top + half), Size((r - l) / 2 + grow, half * (1f - 0.16f * stretch) + grow), lift * 0.9f)
+    }
+
     Row(
         modifier
             .fadingEdges(scroll)
             .horizontalScroll(scroll)
             .padding(horizontal = contentPadding)
-            .drawBehind {
-                if (bounds.isEmpty()) return@drawBehind
-                val pos = position().coerceIn(0f, (count - 1).coerceAtLeast(0).toFloat())
-                val i = pos.toInt()
-                val f = pos - i
-                val a = bounds[i] ?: return@drawBehind
-                val b = bounds[minOf(i + 1, count - 1)] ?: a
-                val left = a.left + (b.left - a.left) * f
-                val width = a.width + (b.width - a.width) * f
-                drawRoundRect(pill, Offset(left, a.top), Size(width, a.height), CornerRadius(a.height / 2))
-            },
+            .glassLens(p) { lens() ?: Parked }
+            .drawBehind { lens()?.let { drawThumb(it, p.thumb, p, clear = 0.45f) } },
         horizontalArrangement = Arrangement.spacedBy(spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -252,33 +218,46 @@ fun SlidingPillRow(
             }
         }
     }
-    // Forget options that went away, so the pill never aims at a stale slot.
+    // Forget options that went away, so the thumb never aims at a stale slot.
     LaunchedEffect(count) { bounds.keys.filter { it >= count }.forEach { bounds.remove(it) } }
 }
 
+/** A round glass button. It swells under the finger and lights up from where it is touched. */
 @Composable
-fun GlassButton(icon: ImageVector, contentDescription: String, backdrop: Backdrop, onClick: () -> Unit, modifier: Modifier = Modifier, size: Dp = 44.dp) {
+fun GlassButton(
+    icon: ImageVector,
+    contentDescription: String,
+    backdrop: Backdrop,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    observe: () -> Unit = {},
+) {
     val p = palette
     Box(
-        modifier.size(size).bouncyClickable(scaleDown = 1.12f, haptic = true, onClick = onClick).glass(backdrop, p),
+        modifier
+            .size(size)
+            .bouncyClickable(scaleDown = 1.12f, haptic = true, light = CircleShape, onClick = onClick)
+            .glass(backdrop, p, observe = observe),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, contentDescription = contentDescription, tint = p.text, modifier = Modifier.size(22.dp)) }
 }
 
 // ---- small pieces --------------------------------------------------------------------------
 
+/** A small capsule of glass holding a version. */
 @Composable
-fun VersionPill(text: String, modifier: Modifier = Modifier, tint: Color? = null) {
+fun VersionPill(text: String, modifier: Modifier = Modifier) {
     val p = palette
+    // Every version wears the same colour, whatever app or framework it belongs to.
     Text(
         text,
-        style = Type.version,
-        color = tint ?: p.textDim,
+        style = Type.version.copy(fontWeight = FontWeight.Medium),
+        color = p.accent,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
-            .clip(CircleShape)
-            .border(1.dp, tint?.copy(alpha = 0.35f) ?: p.strokeStrong, CircleShape)
+            .sheet(CircleShape, p, fill = p.accent.copy(alpha = if (p.dark) 0.14f else 0.10f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
@@ -315,13 +294,13 @@ fun ScanPill(text: String, fraction: Float, backdrop: Backdrop, modifier: Modifi
     val f = remember { Animatable(fraction) }
     LaunchedEffect(fraction) { f.animateTo(fraction, spring(stiffness = Spring.StiffnessLow)) }
     Row(
-        modifier.glass(backdrop, p, observe = observe).padding(horizontal = 14.dp, vertical = 9.dp),
+        modifier.glass(backdrop, p, observe = observe).padding(start = 12.dp, end = 16.dp, top = 9.dp, bottom = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // The ring is the progress; it lives in its own layer so its motion never redraws the glass.
         Box(
-            Modifier.size(16.dp).graphicsLayer().drawBehind {
-                val stroke = 2.2.dp.toPx()
+            Modifier.size(18.dp).graphicsLayer().drawBehind {
+                val stroke = 2.4.dp.toPx()
                 val inset = stroke / 2
                 val arc = Size(size.width - stroke, size.height - stroke)
                 drawArc(p.strokeStrong, 0f, 360f, false, Offset(inset, inset), arc, style = Stroke(stroke))
@@ -342,15 +321,21 @@ fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String
     }
 }
 
+/** An icon held in a bubble of glass, a title and a line of explanation. */
 @Composable
 fun EmptyState(title: String, subtitle: String, icon: ImageVector, modifier: Modifier = Modifier) {
     val p = palette
     Column(modifier.fillMaxWidth().padding(vertical = 56.dp, horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(56.dp).border(1.dp, p.strokeStrong, CircleShape), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = p.textDim, modifier = Modifier.size(24.dp))
+        Box(
+            Modifier
+                .size(64.dp)
+                .sheet(CircleShape, p),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = p.textDim, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(18.dp))
-        Text(title, style = Type.titleSm, color = p.text)
+        Text(title, style = Type.title, color = p.text)
         Spacer(Modifier.height(4.dp))
         Text(subtitle, style = Type.bodySm.copy(textAlign = TextAlign.Center), color = p.textDim)
     }

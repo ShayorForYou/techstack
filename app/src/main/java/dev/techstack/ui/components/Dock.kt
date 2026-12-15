@@ -25,7 +25,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.unit.Density
+import dev.techstack.ui.theme.Motion
+import kotlinx.coroutines.launch
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -36,6 +46,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
@@ -46,6 +59,7 @@ import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -85,28 +99,32 @@ import dev.techstack.ui.theme.palette
 import kotlin.math.roundToInt
 
 val DockHeight = 58.dp
-private val DockGap = 10.dp
-private val DockMargin = 10.dp
+val SearchHeight = 48.dp
+private val BarGap = 10.dp
+private val BarMargin = 10.dp
+private val TabWidth = 92.dp
 
-/** Space a list leaves at its end so the last row clears the dock, and the keyboard when it is up. */
+/** Space a list leaves at its end so the last row clears the tab bar, and the keyboard when it is up. */
 @Composable
 fun dockClearance(): Dp {
     val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // The target, not the animated inset: lists learn the new size once, not on every frame.
     val ime = WindowInsets.imeAnimationTarget.asPaddingValues().calculateBottomPadding()
-    return maxOf(nav, ime) + DockHeight + DockMargin + 16.dp
+    return maxOf(nav, ime) + DockHeight + BarMargin + 16.dp
 }
 
+/** Space a page leaves at its top for the floating search bar. */
+@Composable
+fun searchClearance(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 8.dp + SearchHeight + 8.dp
+
 /**
- * The floating controls at the bottom of a screen: a capsule of [tabs] and a round search
- * button. Opening search is one continuous morph: the capsule draws in to a close button while
- * the search button stretches into a text field, and both ride up on the keyboard. The list
- * above keeps everything from the status bar down to the field.
- *
- * The morph is a single float read in layout and drawing, so none of it recomposes.
+ * The floating search bar: a capsule of glass at the top of the page. Opening it is one
+ * continuous morph: the capsule draws in from the right while a round close button buds out of
+ * its end, two drops of glass pulling apart. The morph is one float read in layout and drawing,
+ * so none of it recomposes.
  */
 @Composable
-fun GlassDock(
+fun SearchBar(
     backdrop: Backdrop,
     searching: Boolean,
     query: String,
@@ -116,96 +134,106 @@ fun GlassDock(
     placeholder: String,
     modifier: Modifier = Modifier,
     observe: () -> Unit = {},
-    tabs: @Composable () -> Unit,
 ) {
     val p = palette
     val focusManager = LocalFocusManager.current
     val morph = remember { Animatable(if (searching) 1f else 0f) }
-    LaunchedEffect(searching) { morph.animateTo(if (searching) 1f else 0f, spring(dampingRatio = 0.76f, stiffness = 340f)) }
-    val showField by remember { derivedStateOf { morph.value > 0.02f } }
-    val showTabs by remember { derivedStateOf { morph.value < 0.98f } }
-
-    // The keyboard comes up when search is opened here, not when returning to results already open.
+    LaunchedEffect(searching) { morph.animateTo(if (searching) 1f else 0f, spring(dampingRatio = 0.68f, stiffness = 380f)) }
     val focus = remember { FocusRequester() }
-    val openedBefore = remember { booleanArrayOf(searching) }
-    LaunchedEffect(searching, showField) {
-        if (!searching) {
-            openedBefore[0] = false
-            focusManager.clearFocus()
-        } else if (showField && !openedBefore[0]) {
-            openedBefore[0] = true
-            focus.requestFocus()
-        }
+    LaunchedEffect(searching) {
+        if (searching) focus.requestFocus() else focusManager.clearFocus()
     }
-
-    val elevation = if (p.dark) 10.dp else 14.dp
-    val shade = Color.Black.copy(alpha = if (p.dark) 0.6f else 0.28f)
+    val shade = Color.Black.copy(alpha = if (p.dark) 0.5f else 0.16f)
     Layout(
         modifier = modifier
-            .windowInsetsPadding(WindowInsets.ime.union(WindowInsets.navigationBars))
-            .padding(start = 16.dp, end = 16.dp, bottom = DockMargin)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp)
             .fillMaxWidth(),
         content = {
-            Box(Modifier.layoutId("left").shadow(elevation, CircleShape, clip = false, ambientColor = shade, spotColor = shade).glass(backdrop, p, observe = observe))
-            Box(Modifier.layoutId("right").shadow(elevation, CircleShape, clip = false, ambientColor = shade, spotColor = shade).glass(backdrop, p, observe = observe))
-            Box(Modifier.layoutId("tabs").clip(CircleShape), contentAlignment = Alignment.Center) { if (showTabs || !searching) tabs() }
-            Box(Modifier.layoutId("close")) {
-                if (showField) {
-                    Box(Modifier.fillMaxSize().bouncyClickable(scaleDown = 0.85f, haptic = true, onClick = onClose), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close search", tint = p.text, modifier = Modifier.size(22.dp))
+            Row(
+                Modifier
+                    .layoutId("bar")
+                    .shadow(12.dp, CircleShape, clip = false, ambientColor = shade, spotColor = shade)
+                    .then(if (searching) Modifier else Modifier.bouncyClickable(scaleDown = 0.97f, light = CircleShape, onClick = onOpen))
+                    .glass(backdrop, p, observe = observe)
+                    .padding(start = 16.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = p.textDim, modifier = Modifier.size(21.dp))
+                Spacer(Modifier.width(10.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                    if (searching) {
+                        SearchInput(query, onQuery, placeholder, Modifier.focusRequester(focus).fillMaxWidth()) { focusManager.clearFocus() }
+                    } else {
+                        Text(placeholder, style = Type.body, color = p.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
-            Box(Modifier.layoutId("field"), contentAlignment = Alignment.CenterStart) {
-                if (showField) {
-                    SearchInput(query, onQuery, placeholder, Modifier.focusRequester(focus).fillMaxWidth()) { focusManager.clearFocus() }
-                }
-            }
-            Box(Modifier.layoutId("icon")) {
-                val open = if (searching) Modifier else Modifier.bouncyClickable(scaleDown = 1.2f, haptic = true, onClick = onOpen)
-                Box(Modifier.fillMaxSize().then(open), contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Search, contentDescription = if (searching) null else "Search", tint = p.text, modifier = Modifier.size(23.dp))
-                }
-            }
+            Box(
+                Modifier
+                    .layoutId("close")
+                    .shadow(12.dp, CircleShape, clip = false, ambientColor = shade, spotColor = shade)
+                    .bouncyClickable(scaleDown = 0.88f, haptic = true, light = CircleShape, onClick = onClose)
+                    .glass(backdrop, p, observe = observe),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Rounded.Close, contentDescription = "Close search", tint = p.text, modifier = Modifier.size(21.dp)) }
         },
     ) { measurables, constraints ->
-        fun child(id: String) = measurables.first { it.layoutId == id }
-        val h = DockHeight.roundToPx()
+        val h = SearchHeight.roundToPx()
         val full = constraints.maxWidth
-        val wide = full - h - DockGap.roundToPx()
-        // Contents keep one size through the morph; only the two empty panes are measured again.
-        val tabsP = child("tabs").measure(Constraints(minWidth = h, maxWidth = wide, minHeight = h, maxHeight = h))
-        val closeP = child("close").measure(Constraints.fixed(h, h))
-        val iconP = child("icon").measure(Constraints.fixed(h, h))
-        val fieldP = child("field").measure(Constraints.fixed(wide - h, h))
-
+        val gap = BarGap.roundToPx()
         val m = morph.value
-        val leftW = lerp(tabsP.width.toFloat(), h.toFloat(), m).roundToInt().coerceIn(h * 9 / 10, full)
-        val rightW = lerp(h.toFloat(), wide.toFloat(), m).roundToInt().coerceIn(h * 9 / 10, full)
-        val leftP = child("left").measure(Constraints.fixed(leftW, h))
-        val rightP = child("right").measure(Constraints.fixed(rightW, h))
+        val barW = lerp(full.toFloat(), (full - h - gap).toFloat(), m.coerceIn(0f, 1.1f)).roundToInt().coerceIn(h, full)
+        val bar = measurables.first { it.layoutId == "bar" }.measure(Constraints.fixed(barW, h))
+        val close = measurables.first { it.layoutId == "close" }.measure(Constraints.fixed(h, h))
         layout(full, h) {
-            val rightX = full - rightW
-            leftP.place(0, 0)
-            rightP.place(rightX, 0)
-            tabsP.placeWithLayer(0, 0) {
-                alpha = (1f - morph.value * 2.6f).coerceIn(0f, 1f)
-                val s = 1f - 0.35f * morph.value.coerceIn(0f, 1f)
+            bar.place(0, 0)
+            if (searching || m > 0.01f) close.placeWithLayer(full - h, 0) {
+                // Buds out of the end of the bar: starts tucked inside it, small, and swells into place.
+                val k = morph.value
+                translationX = (1f - k.coerceIn(0f, 1f)) * -(h + gap) * 0.6f
+                val s = 0.45f + 0.55f * k
                 scaleX = s
                 scaleY = s
-                transformOrigin = TransformOrigin(0f, 0.5f)
-            }
-            if (searching || m > 0.5f) closeP.placeWithLayer(0, 0) {
-                val a = ((morph.value - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                alpha = a
-                rotationZ = (1f - a) * -90f
-            }
-            iconP.place(rightX, 0)
-            fieldP.placeWithLayer(rightX + h - 8.dp.roundToPx(), 0) {
-                alpha = ((morph.value - 0.5f) / 0.5f).coerceIn(0f, 1f)
+                alpha = (k * 3f).coerceIn(0f, 1f)
             }
         }
     }
+}
+
+/**
+ * The tab bar: a compact capsule of glass centred at the bottom, holding [DockTabs]. It sinks out of
+ * the way while [hidden].
+ */
+@Composable
+fun TabBar(
+    backdrop: Backdrop,
+    hidden: Boolean,
+    modifier: Modifier = Modifier,
+    observe: () -> Unit = {},
+    tabs: @Composable () -> Unit,
+) {
+    val p = palette
+    val away = remember { Animatable(if (hidden) 1f else 0f) }
+    LaunchedEffect(hidden) { away.animateTo(if (hidden) 1f else 0f, spring(dampingRatio = 0.8f, stiffness = 380f)) }
+    val shade = Color.Black.copy(alpha = if (p.dark) 0.55f else 0.2f)
+    Box(
+        modifier
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(bottom = BarMargin)
+            .graphicsLayer {
+                val a = away.value
+                translationY = a * (DockHeight + BarMargin * 3).toPx()
+                alpha = 1f - a
+                val s = 1f - 0.12f * a
+                scaleX = s
+                scaleY = s
+            }
+            .height(DockHeight)
+            .shadow(14.dp, CircleShape, clip = false, ambientColor = shade, spotColor = shade)
+            .glass(backdrop, p, observe = observe),
+        contentAlignment = Alignment.Center,
+    ) { tabs() }
 }
 
 /** One destination in the dock. [hint] is read aloud with the label but not shown, e.g. a count. */
@@ -213,25 +241,63 @@ fun GlassDock(
 data class DockTab(val label: String, val icon: ImageVector, val hint: String? = null)
 
 private val TabInset = 5.dp
-private val TabMaxWidth = 88.dp
+private val TabMaxWidth = TabWidth
 private val TabLabel = 11.dp
+/** Room around the tabs for the drop of glass to swell and cast its shadow into. */
+private val TabRoom = 8.dp
 
 /**
  * The dock's tabs. Every tab gets an equal share of the space there is, so all of them are
  * always whole and in view: nothing scrolls and nothing is cut off. Labels are sized in dp and
  * step down when a share is very narrow, because the bar cannot grow with the system font.
  *
- * The pill follows [position], a float read only while drawing. Sliding a finger along the
- * tabs picks each one it crosses.
+ * The chosen tab sits under a drop of glass. It follows [position] (a pager's page and swipe) as
+ * liquid: its front leads and its back catches up, so it stretches as it travels. Touched, it lifts
+ * off the bar and magnifies the tab beneath; dragged, it follows the finger and picks each tab it
+ * crosses. All of it is read while drawing, so none of it recomposes.
  */
 @Composable
 fun DockTabs(tabs: List<DockTab>, selected: Int, position: () -> Float, onSelect: (Int) -> Unit, onReselect: (Int) -> Unit = {}) {
     val p = palette
     val haptics = LocalHapticFeedback.current
+    val water = LocalWater.current
+    val place = remember { Place() }
     val pick by rememberUpdatedState(onSelect)
     val current by rememberUpdatedState(selected)
     val longest = remember(tabs) { tabs.maxOf { it.label.length } }
-    val pill = p.text.copy(alpha = if (p.dark) 0.13f else 0.08f)
+    val last = tabs.lastIndex.toFloat()
+
+    // Where the finger holds the drop, in tabs; NaN while it is not dragging.
+    val drag = remember { mutableFloatStateOf(Float.NaN) }
+    var holding by remember { mutableStateOf(false) }
+    val held = remember { Animatable(0f) }
+    LaunchedEffect(holding) { held.animateTo(if (holding) 1f else 0f, spring(dampingRatio = 0.55f, stiffness = 420f)) }
+    val front = remember { Animatable(position()) }
+    val back = remember { Animatable(position()) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { drag.floatValue.takeUnless { it.isNaN() } ?: position() }.collect { target ->
+            launch { front.animateTo(target, Motion.front()) }
+            launch { back.animateTo(target, Motion.back()) }
+        }
+    }
+    val thumb = if (p.dark) Color.White.copy(alpha = 0.15f) else p.text.copy(alpha = 0.07f)
+
+    fun Density.lens(size: androidx.compose.ui.geometry.Size): Lens {
+        val room = TabRoom.toPx()
+        val w = (size.width - 2 * room) / tabs.size
+        val h = size.height - 2 * room
+        val start = minOf(front.value, back.value).coerceIn(0f, last)
+        val end = maxOf(front.value, back.value).coerceIn(0f, last)
+        val stretch = (end - start).coerceIn(0f, 1f)
+        val lift = maxOf(held.value, (stretch * 2.5f).coerceAtMost(1f))
+        val grow = 4.dp.toPx() * lift
+        return Lens(
+            center = Offset(room + w * ((start + end) / 2 + 0.5f), room + h / 2),
+            half = androidx.compose.ui.geometry.Size((end - start) * w / 2 + w / 2 + grow, h / 2 * (1f - 0.14f * stretch) + grow),
+            lift = lift * 0.9f,
+        )
+    }
+
     BoxWithConstraints {
         val slot = minOf(TabMaxWidth, (maxWidth - TabInset * 2) / tabs.size)
         // A medium-weight letter is a little over half as wide as it is tall.
@@ -240,27 +306,47 @@ fun DockTabs(tabs: List<DockTab>, selected: Int, position: () -> Float, onSelect
         Row(
             Modifier
                 .padding(TabInset)
-                .drawBehind {
-                    val w = size.width / tabs.size
-                    val x = position().coerceIn(0f, tabs.lastIndex.toFloat()) * w
-                    drawRoundRect(pill, Offset(x, 0f), Size(w, size.height), CornerRadius(size.height / 2))
-                }
+                .place(place)
                 .pointerInput(tabs.size) {
-                    var last = -1
-                    detectHorizontalDragGestures(onDragStart = { last = current }) { change, _ ->
-                        val i = (change.position.x / (size.width / tabs.size.toFloat())).toInt().coerceIn(0, tabs.lastIndex)
-                        if (i != last) {
-                            last = i
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            pick(i)
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        holding = true
+                        var at = current
+                        val width = size.width / tabs.size.toFloat()
+                        val moved = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        if (moved != null) {
+                            drag.floatValue = (moved.position.x / width - 0.5f).coerceIn(0f, last)
+                            horizontalDrag(moved.id) { change ->
+                                drag.floatValue = (change.position.x / width - 0.5f).coerceIn(0f, last)
+                                val i = (change.position.x / width).toInt().coerceIn(0, tabs.lastIndex)
+                                if (i != at) {
+                                    at = i
+                                    haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    pick(i)
+                                }
+                                change.consume()
+                            }
                         }
-                        change.consume()
+                        drag.floatValue = Float.NaN
+                        holding = false
                     }
-                },
+                }
+                .bleed(TabRoom)
+                .glassLens(p) { lens(it) }
+                .drawBehind { drawThumb(lens(size), thumb, p, clear = 0.35f) }
+                .padding(TabRoom),
         ) {
             tabs.forEachIndexed { i, tab ->
                 val on = i == selected
-                val fg by animateColorAsState(if (on) p.accent else p.text, tween(200), label = "tab")
+                val fg by animateColorAsState(if (on) p.accent else p.text, tween(220), label = "tab")
+                val choose = {
+                    if (on) {
+                        onReselect(i)
+                    } else {
+                        place.drop(water, Splash.Control, x = (i + 0.5f) / tabs.size)
+                        onSelect(i)
+                    }
+                }
                 Column(
                     Modifier
                         .size(slot, DockHeight - TabInset * 2)
@@ -268,9 +354,9 @@ fun DockTabs(tabs: List<DockTab>, selected: Int, position: () -> Float, onSelect
                             contentDescription = if (tab.hint != null) "${tab.label}, ${tab.hint}" else tab.label
                             this.selected = on
                             role = Role.Tab
-                            onClick { if (on) onReselect(i) else onSelect(i); true }
+                            onClick { choose(); true }
                         }
-                        .bouncyClickable(scaleDown = 1.1f, haptic = true) { if (on) onReselect(i) else onSelect(i) },
+                        .bouncyClickable(scaleDown = 1.1f, haptic = true, onClick = choose),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
@@ -300,17 +386,22 @@ private fun SearchInput(value: String, onValueChange: (String) -> Unit, placehol
         keyboardActions = KeyboardActions(onSearch = { onDone() }),
         decorationBox = { inner ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
+                Box(Modifier.weight(1f).padding(vertical = 12.dp)) {
                     if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     inner()
                 }
                 AnimatedVisibility(
                     visible = value.isNotEmpty(),
-                    enter = fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.6f),
-                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.6f),
+                    enter = fadeIn(tween(150)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 600f), initialScale = 0.5f),
+                    exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.5f),
                 ) {
-                    Box(Modifier.size(44.dp).bouncyClickable(scaleDown = 0.85f) { onValueChange("") }, contentAlignment = Alignment.Center) {
-                        Text("Clear", style = Type.label, color = p.accent)
+                    Box(
+                        Modifier.size(36.dp).bouncyClickable(scaleDown = 0.85f, light = CircleShape) { onValueChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(Modifier.size(20.dp).clip(CircleShape).background(p.textFaint.copy(alpha = 0.35f)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = p.bg, modifier = Modifier.size(14.dp))
+                        }
                     }
                 }
             }

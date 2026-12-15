@@ -4,5 +4,5 @@
     <style name="Theme.TechStack" parent="@android:style/Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/page</item>
     </style>
-    <color name="page">#F2F2F7</color>
+    <color name="page">#EEF1F6</color>
 </resources>

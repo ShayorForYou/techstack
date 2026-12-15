@@ -8,7 +8,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -22,22 +30,23 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalFocusManager
 import dev.techstack.ui.components.EmptyState
 import dev.techstack.ui.components.GroupRadius
 import dev.techstack.ui.components.groupCell
-import kotlinx.coroutines.flow.filter
+import dev.techstack.ui.components.sheet
+import dev.techstack.ui.components.LocalWater
+import dev.techstack.ui.components.Place
+import dev.techstack.ui.components.Splash
+import dev.techstack.ui.components.place
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,7 +54,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -65,7 +73,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -222,30 +229,15 @@ private val Hues = listOf(
 )
 
 private val PreReleaseTint = Color(0xFFF0B04A)
-private val CopiedTint = Color(0xFF6CCF86)
 
 // ---- rows ----------------------------------------------------------------------------------
 
-/**
- * A package: a tinted monogram, its name and detail, and its version. Tapping copies it, and
- * the version briefly turns into a green "Copied" tick.
- */
+/** A package: a tinted monogram, its name and detail, and its version. */
 @Composable
-fun PackageRow(item: PackageItem, hue: Color, onCopy: (PackageItem) -> Unit, modifier: Modifier = Modifier, showDetail: Boolean = true) {
+fun PackageRow(item: PackageItem, hue: Color, modifier: Modifier = Modifier, showDetail: Boolean = true) {
     val p = palette
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1400)
-            copied = false
-        }
-    }
-    val t by animateFloatAsState(if (copied) 1f else 0f, spring(dampingRatio = 0.7f, stiffness = 500f), label = "copied")
     Row(
-        modifier
-            .fillMaxWidth()
-            .clickable { onCopy(item); copied = true }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Monogram(item.mono, hue)
@@ -258,23 +250,7 @@ fun PackageRow(item: PackageItem, hue: Color, onCopy: (PackageItem) -> Unit, mod
             }
         }
         Spacer(Modifier.width(10.dp))
-        Box(contentAlignment = Alignment.CenterEnd) {
-            Box(Modifier.graphicsLayer { alpha = 1f - t; val s = 1f - 0.15f * t; scaleX = s; scaleY = s }) {
-                item.version?.let { VersionBadge(it, item.preRelease) }
-            }
-            if (t > 0.01f) {
-                Row(
-                    Modifier
-                        .graphicsLayer { alpha = t; val s = 0.7f + 0.3f * t; scaleX = s; scaleY = s }
-                        .padding(horizontal = 2.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = CopiedTint, modifier = Modifier.size(14.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Copied", style = Type.label.copy(fontSize = 12.sp), color = CopiedTint)
-                }
-            }
-        }
+        item.version?.let { VersionBadge(it, item.preRelease) }
     }
 }
 
@@ -284,11 +260,10 @@ private fun Monogram(text: String, hue: Color) {
     Box(
         Modifier
             .size(38.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .sheet(RoundedCornerShape(12.dp), p, fill = hue.copy(alpha = if (p.dark) 0.16f else 0.13f))
             .drawBehind {
-                // A soft diagonal wash in the group's colour, brighter at the top-left.
-                drawRect(hue.copy(alpha = if (p.dark) 0.16f else 0.13f))
-                drawCircle(hue.copy(alpha = if (p.dark) 0.14f else 0.09f), radius = size.width * 0.7f, center = Offset.Zero)
+                // Light through tinted glass: brighter where it enters at the top left.
+                drawCircle(hue.copy(alpha = if (p.dark) 0.16f else 0.10f), radius = size.width * 0.75f, center = Offset.Zero)
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -347,7 +322,7 @@ fun KindRow(kind: PackageKind, count: Int, preview: String, onClick: () -> Unit,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = if (p.dark) 0.16f else 0.13f)),
+            Modifier.size(38.dp).sheet(RoundedCornerShape(12.dp), p, fill = tint.copy(alpha = if (p.dark) 0.16f else 0.13f)),
             contentAlignment = Alignment.Center,
         ) { Icon(kind.icon(), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp)) }
         Spacer(Modifier.width(14.dp))
@@ -365,95 +340,111 @@ fun KindRow(kind: PackageKind, count: Int, preview: String, onClick: () -> Unit,
 /** "go_router, http, intl" */
 fun previewOf(items: List<PackageItem>): String = items.take(4).joinToString(", ") { it.name }
 
-// ---- full list page -----------------------------------------------------------------------
+// ---- full list ----------------------------------------------------------------------------
 
-/**
- * Everything of one [kind], as a page of the detail pager: a summary card, then the items in
- * sections with pinned headers. While [searching], only items matching [query] show.
- */
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-fun PackagePage(
-    kind: PackageKind,
-    items: List<PackageItem>,
-    note: String,
-    onCopy: (PackageItem) -> Unit,
-    contentPadding: PaddingValues,
-    query: String,
-    searching: Boolean,
-    scrolls: MutableList<LazyListState>,
-    onJump: () -> Unit,
-) {
-    val p = palette
-    val q = query.trim()
-    val allSections = remember(items) { sectionsOf(kind, items) }
-    val sections = remember(allSections, q) {
-        if (q.isEmpty()) allSections else allSections.mapNotNull { s ->
-            val hits = s.items.filter { it.name.contains(q, true) || it.detail?.contains(q, true) == true || it.version?.contains(q, true) == true }
-            if (hits.isEmpty()) null else s.copy(items = hits)
-        }
-    }
-    val reveal = remember { Reveal() }
-    val listState = rememberLazyListState(cacheWindow = PageCacheWindow)
-    ReportScroll(listState, scrolls)
-    val focusManager = LocalFocusManager.current
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.isScrollInProgress }.filter { it }.collect { focusManager.clearFocus() }
-    }
-    LaunchedEffect(searching, q) { if (searching) listState.requestScrollToItem(0) }
-    val showHeaders = sections.size > 1 || kind != PackageKind.LIBRARIES
-    // The group picked from the bar or legend: highlighted there, and the list scrolls to it.
-    var focus by rememberSaveable { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<String?>(null) }
+/** What one kind's list is narrowed to: a search, and a group picked from the bar or legend. */
+@Stable
+class PackageFilter {
+    var query by mutableStateOf("")
+    var focus by mutableStateOf<String?>(null)
 
     fun pick(name: String) {
-        if (focus == name) {
-            focus = null
-            return
-        }
-        focus = name
-        pending = name
+        focus = if (focus == name) null else name
     }
+}
 
-    LaunchedEffect(pending, sections) {
-        val target = pending ?: return@LaunchedEffect
-        var index = 1 // after the summary
-        for (sec in sections) {
-            if (sec.name == target) {
-                onJump()
-                listState.animateScrollToItem(index)
-                break
-            }
-            index += (if (showHeaders) 1 else 0) + sec.items.size
-        }
-        pending = null
+private fun PackageItem.matches(q: String) =
+    name.contains(q, true) || detail?.contains(q, true) == true || version?.contains(q, true) == true
+
+/**
+ * Everything of one [kind], as items of the app sheet's list: a summary card, a search field,
+ * then the items in sections. Picking a group in the summary narrows the list to that group, and
+ * the rows that leave and stay animate into place.
+ */
+fun LazyListScope.packageList(
+    kind: PackageKind,
+    items: List<PackageItem>,
+    all: List<Section>,
+    note: String,
+    filter: PackageFilter,
+    reveal: Reveal,
+) {
+    val q = filter.query.trim()
+    val focus = filter.focus
+    val sections = all.mapNotNull { s ->
+        if (focus != null && s.name != focus) return@mapNotNull null
+        if (q.isEmpty()) s else s.items.filter { it.matches(q) }.takeIf { it.isNotEmpty() }?.let { s.copy(items = it) }
     }
+    val showHeaders = all.size > 1 || kind != PackageKind.LIBRARIES
+    val k = kind.name
+    item(key = "$k-summary", contentType = "summary") {
+        PageSummary(kind, items, all, note, focus, filter::pick, Modifier.animateItem().popInOnce("$k-summary", reveal, 0))
+    }
+    item(key = "$k-search", contentType = "search") {
+        FilterField(filter.query, { filter.query = it }, "Search ${kind.title.lowercase()}", Modifier.animateItem().popInOnce("$k-search", reveal, 1))
+    }
+    if (sections.isEmpty()) {
+        item(key = "$k-none") { EmptyState("No results", "Nothing here matches “$q”.", Icons.Rounded.SearchOff, Modifier.animateItem()) }
+    }
+    var index = 2
+    sections.forEach { s ->
+        if (showHeaders) item(key = "$k-h-" + s.name, contentType = "header") {
+            GroupHeader(s, focus == s.name, Modifier.animateItem())
+        }
+        val start = index
+        itemsIndexed(s.items, key = { _, it -> "$k-" + it.key }, contentType = { _, _ -> "row" }) { i, item ->
+            PackageRow(
+                item, s.hue,
+                Modifier
+                    .animateItem()
+                    .popInOnce("$k-" + item.key, reveal, minOf(start + i, 14))
+                    .groupCell(palette, first = i == 0, last = i == s.items.lastIndex),
+                // A library's detail is its category, which the heading above already says.
+                showDetail = kind != PackageKind.LIBRARIES || !showHeaders,
+            )
+        }
+        index += s.items.size
+    }
+}
 
-    LazyColumn(state = listState, contentPadding = contentPadding, modifier = Modifier.fillMaxSize()) {
-        if (!searching) item(key = "summary", contentType = "summary") {
-            PageSummary(kind, items, allSections, note, focus, ::pick, Modifier.animateItem().popInOnce("summary", reveal, 0))
+/** A capsule search field that narrows the list as you type. */
+@Composable
+private fun FilterField(value: String, onValue: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val p = palette
+    val focus = LocalFocusManager.current
+    Row(
+        modifier
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp)
+            .fillMaxWidth()
+            .height(42.dp)
+            .sheet(CircleShape, p)
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.Search, contentDescription = null, tint = p.textFaint, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(placeholder, style = Type.body, color = p.textFaint, maxLines = 1)
+            BasicTextField(
+                value = value,
+                onValueChange = onValue,
+                singleLine = true,
+                textStyle = Type.body.copy(color = p.text),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
-        if (sections.isEmpty()) {
-            item(key = "none") { EmptyState("No results", "Nothing here matches “$q”.", Icons.Rounded.SearchOff, Modifier.animateItem()) }
-        }
-        var index = 2
-        sections.forEach { s ->
-            if (showHeaders) stickyHeader(key = "h-" + s.name, contentType = "header") {
-                GroupHeader(s, focus == s.name, Modifier.animateItem())
+        if (value.isNotEmpty()) {
+            Box(
+                Modifier.size(30.dp).bouncyClickable(scaleDown = 0.85f, light = CircleShape) { onValue("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(18.dp).clip(CircleShape).background(p.textFaint.copy(alpha = 0.5f)), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = p.bg, modifier = Modifier.size(12.dp))
+                }
             }
-            val start = index
-            itemsIndexed(s.items, key = { _, it -> it.key }, contentType = { _, _ -> "row" }) { i, item ->
-                PackageRow(
-                    item, s.hue, onCopy,
-                    Modifier
-                        .animateItem()
-                        .popInOnce(item.key, reveal, start + i)
-                        .groupCell(p, first = i == 0, last = i == s.items.lastIndex),
-                    // A library's detail is its category, which the heading above already says.
-                    showDetail = kind != PackageKind.LIBRARIES || !showHeaders,
-                )
-            }
-            index += s.items.size
         }
     }
 }
@@ -475,23 +466,17 @@ private fun PageSummary(
         modifier
             .padding(horizontal = 16.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(GroupRadius))
-            .background(p.surface)
-            .border(1.dp, p.stroke, RoundedCornerShape(GroupRadius))
-            .drawBehind {
-                val r = size.width * 0.7f
-                drawCircle(androidx.compose.ui.graphics.Brush.radialGradient(listOf(tint.copy(alpha = if (p.dark) 0.16f else 0.10f), Color.Transparent), center = Offset(size.width, 0f), radius = r), radius = r, center = Offset(size.width, 0f))
-            }
+            .sheet(RoundedCornerShape(GroupRadius), p)
             .padding(20.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(tint.copy(alpha = 0.16f)),
+                Modifier.size(36.dp).sheet(RoundedCornerShape(11.dp), p, fill = tint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center,
             ) { Icon(kind.icon(), contentDescription = null, tint = tint, modifier = Modifier.size(19.dp)) }
             Spacer(Modifier.width(12.dp))
             Text(kind.title, style = Type.titleSm, color = p.text, modifier = Modifier.weight(1f))
-            AnimatedCount(items.size, Type.display.copy(fontSize = 30.sp, lineHeight = 32.sp), color = p.text)
+            AnimatedCount(items.size, Type.display.copy(fontSize = 34.sp, lineHeight = 36.sp), color = p.text)
         }
         Spacer(Modifier.height(10.dp))
         val pre = items.count { it.preRelease != null }
@@ -587,7 +572,7 @@ private fun GroupBar(groups: List<BarGroup>, focus: String?, onPick: (String) ->
             .drawBehind {
                 val gap = 2.dp.toPx()
                 val total = groups.sumOf { (widths[it.key]?.value ?: 0f).toDouble() }.toFloat()
-                val base = 4.dp.toPx()
+                val base = 6.dp.toPx()
                 drawRoundRect(faint, Offset(0f, (size.height - base) / 2), Size(size.width, base), CornerRadius(base / 2))
                 if (total <= 0f) return@drawBehind
                 val usable = size.width - gap * (groups.size - 1)
@@ -598,7 +583,13 @@ private fun GroupBar(groups: List<BarGroup>, focus: String?, onPick: (String) ->
                     val picked = if (focus == g.target) 1f else 0f
                     val h = base + 4.dp.toPx() * picked * e
                     if (w > 0.5f) {
-                        drawRoundRect(colors[i].copy(alpha = 0.25f + 0.75f * e), Offset(x, (size.height - h) / 2), Size(w, h), CornerRadius(h / 2))
+                        val top = (size.height - h) / 2
+                        drawRoundRect(colors[i].copy(alpha = 0.25f + 0.75f * e), Offset(x, top), Size(w, h), CornerRadius(h / 2))
+                        // A line of light along the top of each segment, as along a glass rod.
+                        drawRoundRect(
+                            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.4f * e), 1f to Color.Transparent, startY = top, endY = top + h / 2),
+                            Offset(x, top), Size(w, h / 2), CornerRadius(h / 2),
+                        )
                     }
                     x += w + gap
                 }
@@ -627,7 +618,7 @@ private fun Legend(groups: List<BarGroup>, focus: String?, onPick: (String) -> U
                         .graphicsLayer { alpha = dim.value }
                         .clip(CircleShape)
                         .background(bg)
-                        .bouncyClickable(scaleDown = 0.94f, haptic = true) { onPick(g.target) }
+                        .bouncyClickable(scaleDown = 0.94f, haptic = true, light = CircleShape) { onPick(g.target) }
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -645,29 +636,15 @@ private fun Legend(groups: List<BarGroup>, focus: String?, onPick: (String) -> U
 @Composable
 private fun GroupHeader(s: Section, focused: Boolean, modifier: Modifier = Modifier) {
     val p = palette
-    // A picked group's heading lights up in its colour, so a jump from the bar lands somewhere visible.
-    val glow = animateFloatAsState(if (focused) 1f else 0f, tween(260), label = "glow")
-    val fg by animateColorAsState(if (focused) p.text else p.textDim, tween(260), label = "fg")
-    // A capsule rather than a full-width bar: rows slide past on either side of it. It is a plain
-    // fill, not glass, because it sits inside the list the glass looks at.
-    Box(modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 8.dp)) {
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(p.raised)
-                .drawBehind {
-                    val a = glow.value
-                    if (a > 0f) drawRect(s.hue.copy(alpha = (if (p.dark) 0.28f else 0.20f) * a))
-                }
-                .border(1.dp, p.stroke, CircleShape)
-                .padding(horizontal = 13.dp, vertical = 7.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(7.dp).clip(CircleShape).background(s.hue))
-            Spacer(Modifier.width(8.dp))
-            Text(s.name, style = Type.label, color = fg, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.width(8.dp))
-            Text("${s.items.size}", style = Type.label, color = p.textFaint)
-        }
+    val fg by animateColorAsState(if (focused) s.hue else p.textDim, tween(260), label = "fg")
+    Row(
+        modifier.fillMaxWidth().padding(start = 22.dp, end = 22.dp, top = 22.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(s.hue))
+        Spacer(Modifier.width(9.dp))
+        Text(s.name.uppercase(), style = Type.overline, color = fg, modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.width(8.dp))
+        Text("${s.items.size}", style = Type.label.copy(fontSize = 12.sp), color = p.textFaint)
     }
 }
